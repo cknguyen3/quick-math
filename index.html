@@ -103,9 +103,10 @@ h2{margin:0 0 10px;font-size:.78rem;font-weight:600;text-transform:uppercase;let
 .score .ok{color:var(--good)} .score .no{color:var(--bad)}
 .streak{font-family:var(--f-ui);font-size:.8rem;color:var(--muted);text-align:right;min-height:1.2em}
 .streak.lit{color:var(--hi-ink);background:var(--hi);border-radius:999px;padding:1px 8px}
-.stage{container-type:inline-size;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:0;min-width:0}
+.stage{container-type:size;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:0;min-width:0}
 .problem{font-family:var(--f-num);font-weight:500;line-height:1.1;font-variant-numeric:tabular-nums;
-  font-size:min(5.5rem, calc(92cqi / (var(--len) * 0.64)), 13vh)}
+  /* fits the width (--len characters) and the height left between the timer and the keypad (--rows lines, minus the notes) */
+  font-size:max(1.25rem, min(5.5rem, calc(92cqi / (var(--len) * 0.64)), calc((100cqb - 68px) / var(--rows, 3.7))))}
 .eq{display:flex;align-items:center;gap:.28em;white-space:nowrap}
 .eq .op{color:var(--accent)}
 .stack{display:grid;grid-template-columns:auto auto;column-gap:.3em;justify-items:end}
@@ -129,6 +130,7 @@ h2{margin:0 0 10px;font-size:.78rem;font-weight:600;text-transform:uppercase;let
 .key:active,.key.pressed{transform:translateY(2px);box-shadow:none;background:var(--chip)}
 .key.fn{background:var(--chip);font-family:var(--f-ui);font-size:1.05rem;font-weight:500}
 .key.go{grid-column:1 / -1;background:var(--accent);color:var(--accent-ink);font-family:var(--f-ui);font-size:1.15rem;font-weight:600;box-shadow:none}
+@media (max-height:600px) and (orientation:portrait){ .keys{gap:6px} .key{height:44px} }
 @media (min-width:900px) and (orientation:landscape){
   #play{grid-template-columns:1fr minmax(360px,440px);grid-template-rows:auto 1fr;column-gap:40px}
   .top{grid-column:1 / -1}
@@ -803,6 +805,7 @@ function renderProblem(){
     stage.innerHTML = `<div class="eq" style="--len:${len}">${part('a')}<span class="op">${OPS[p.op].sym}</span>${part('b')}<span>=</span>${part('c')}</div>`;
   }
   stage.style.setProperty('--len', stage.firstElementChild.style.getPropertyValue('--len'));
+  stage.style.setProperty('--rows', stackIt ? 3.7 : 1.5);
   updateBox();
 }
 function updateBox(){
