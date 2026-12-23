@@ -313,8 +313,8 @@ const LIMITS = { t: 60, q: 500 };                 // max for the "Other" box
 const modeLabel = m => m[0] === 't' ? (+m.slice(1) / 60) + ' min' : m[0] === 'q' ? m.slice(1) + ' problems' : 'Endless';
 const ALL_TABLES = [1,2,3,4,5,6,7,8,9,10,11,12];
 const DEFAULTS = { ops:['add','sub'], asDigits:[1], mdStyle:'tables', tables:[2,3,4,5,6,7,8,9,10], maxFactor:12,
-  longTop:[2], longBottom:[1], missing:false, negatives:false, stack:true, autoSubmit:false, focus:true, voice:false, mode:'t60', lastT:'t60', lastQ:'q20' };
-const KEEP = ['mode','lastT','lastQ','stack','autoSubmit','focus','voice'];
+  longTop:[2], longBottom:[1], missing:false, negatives:false, stack:true, autoSubmit:false, focus:true, voice:false, horns:true, mode:'t60', lastT:'t60', lastQ:'q20' };
+const KEEP = ['mode','lastT','lastQ','stack','autoSubmit','focus','voice','horns'];
 const PRESETS = [
   { name:'Single digits', ex:'8 + 6', set:{ops:['add','sub'], asDigits:[1]} },
   { name:'Two-digit', ex:'47 + 38', set:{ops:['add','sub'], asDigits:[2]} },
@@ -452,11 +452,12 @@ function renderSetup(){
     ['negatives','Allow negative answers','Subtraction can go below zero'],
     ['stack','Stack big numbers','Show 2+ digit problems in columns, like on paper'],
     ['autoSubmit','Auto-check','Checks once you type enough digits, no Enter needed'],
+    ['horns','Finish horns','Plays a horn fanfare when you finish a round'],
   ].forEach(([k, label, hint]) => {
     const b = document.createElement('button'); b.type='button'; b.className='toggle';
     b.setAttribute('aria-pressed', !!S[k]);
     b.innerHTML = `<span>${label}<small>${hint}</small></span><i class="switch" aria-hidden="true"></i>`;
-    b.addEventListener('click', () => { S[k] = !S[k]; save(); renderSetup(); });
+    b.addEventListener('click', () => { S[k] = !S[k]; save(); renderSetup(); if (k === 'horns') S.horns ? playHorns() : stopHorns(); });
     tg.appendChild(b);
   });
   if (voice.broken){
@@ -730,7 +731,7 @@ function start(review){
     id: Date.now(), cur: null, recent: [], entry: '', locked: false, showing: false, pending: null, over: false,
     correct: 0, wrong: 0, attempted: 0, streak: 0, bestStreak: 0, missed: [], times: [], qStart: 0
   };
-  clearConfetti(); resetFx();
+  clearConfetti(); resetFx(); stopHorns(); unlockAudio();
   buildKeys();
   show('play');
   if (S.voice) startVoice();   // still inside the Start tap, as dictation requires
@@ -815,6 +816,7 @@ function updateBox(){
 
 function press(k){
   if (!G || G.over) return;
+  unlockAudio();
   if (G.showing){ clearTimeout(G.pending); G.locked = false; next(); if (k === 'enter') return; }
   if (G.locked) return;
   if (k === 'enter') return submit();
@@ -995,6 +997,62 @@ function dropConfetti(){
   requestAnimationFrame(frame);
 }
 
+/* ---------------- Finish horns ----------------
+   A short brass fanfare made with Web Audio, so there is no sound file to load. Phones only
+   allow sound after a tap, so the audio is switched on by Start and by the keypad. */
+let audio = null, hornOut = null;
+function unlockAudio(){
+  if (!S.horns) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!audio && AC) audio = new AC();
+    if (audio && audio.state !== 'running') audio.resume().catch(() => {});
+  } catch(e){}
+}
+const FANFARE = [   // start, length, notes (MIDI numbers)
+  [0, .11, [60,64,67]], [.15, .11, [60,64,67]], [.30, .11, [60,64,67]], [.45, .36, [64,67,72]],
+  [.86, .13, [60,64,67]], [1.03, 1.3, [48,60,67,72,76]]
+];
+function brass(ctx, out, t, len, midi){
+  const f = 440 * 2 ** ((midi - 69) / 12), env = ctx.createGain(), lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.Q.value = 1;   // the tone brightens as the note is blown, then mellows
+  lp.frequency.setValueAtTime(f * 1.5, t);
+  lp.frequency.linearRampToValueAtTime(f * 7, t + .05);
+  lp.frequency.linearRampToValueAtTime(f * 4, t + len);
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(1, t + .03);
+  env.gain.linearRampToValueAtTime(.75, t + Math.min(.1, len));
+  env.gain.setValueAtTime(.75, t + len);
+  env.gain.linearRampToValueAtTime(0, t + len + .12);
+  lp.connect(env); env.connect(out);
+  for (const cents of [-6, 6]){
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth'; o.detune.value = cents;
+    o.frequency.setValueAtTime(f * .97, t); o.frequency.linearRampToValueAtTime(f, t + .04);
+    o.connect(lp); o.start(t); o.stop(t + len + .15);
+  }
+}
+function scheduleHorns(ctx, t){
+  const out = ctx.createGain(); out.gain.value = .17; out.connect(ctx.destination);
+  for (const [at, len, notes] of FANFARE) for (const n of notes) brass(ctx, out, t + at, len, n);
+  return out;
+}
+function stopHorns(){
+  if (hornOut){ try { hornOut.disconnect(); } catch(e){} }
+  hornOut = null;
+}
+function playHorns(wait = 0){   // wait: lets the microphone let go of the speaker first
+  if (!S.horns) return;
+  stopHorns(); unlockAudio();
+  if (!audio) return;
+  const round = G, asked = performance.now();
+  const go = () => {
+    if (!S.horns || G !== round || audio.state !== 'running' || performance.now() - asked > 2000) return;
+    stopHorns(); hornOut = scheduleHorns(audio, audio.currentTime + .05 + wait);
+  };
+  if (audio.state === 'running') go(); else audio.resume().then(go).catch(() => {});
+}
+
 /* ---------------- Results ---------------- */
 function bestKey(){
   const k = { ops:S.ops, missing:S.missing, mode:S.mode };
@@ -1011,6 +1069,7 @@ function isBetter(n, o){
 function finish(){
   if (!G || G.over) return;
   G.over = true; clearInterval(G.tick); clearTimeout(G.pending);
+  const micWasOn = voice.state !== 'idle';
   stopVoice();
   G.elapsed = Math.min((performance.now() - G.t0) / 1000, G.limit || Infinity);
   try { wakeLock?.release(); } catch(e){} wakeLock = null;
@@ -1063,6 +1122,8 @@ function finish(){
   });
   show('results');
   if (fullTime) dropConfetti();
+  // Horns for a finished round (time up, all problems done, or Finish in Endless), not for End early.
+  if (fullTime || (G.kind === 'q' && G.attempted >= G.total) || (G.kind === 'f' && G.attempted > 0)) playHorns(micWasOn ? .4 : 0);
 }
 
 renderSetup();
