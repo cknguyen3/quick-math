@@ -141,6 +141,27 @@ h2{margin:0 0 10px;font-size:.78rem;font-weight:600;text-transform:uppercase;let
   .key{height:clamp(40px, 13vh, 60px)}
 }
 
+/* Correct-answer flash and low-time warnings: overlays that never block taps */
+#flash,#edge{position:fixed;inset:0;pointer-events:none;opacity:0}
+#flash{z-index:20;background:var(--good);transition:opacity .4s ease-out}
+#flash.gold{background:var(--hi)}
+#flash.on{opacity:.34;transition:none}
+#edge{z-index:19;box-shadow:inset 0 0 0 5px var(--hi), inset 0 0 36px var(--hi)}
+#edge.w10{opacity:.75}
+#edge.w5{opacity:1;box-shadow:inset 0 0 0 7px var(--bad), inset 0 0 60px var(--bad);animation:edge 1s ease-in-out infinite}
+@keyframes edge{50%{opacity:.4}}
+#praise{position:fixed;z-index:22;pointer-events:none;transform:translateX(-50%);white-space:nowrap;background:var(--good);color:var(--surface);
+  font-weight:700;font-size:1.15rem;border-radius:999px;padding:5px 18px;opacity:0;transition:opacity .25s}
+#praise.gold{background:var(--hi);color:var(--hi-ink)}
+#praise.on{opacity:1;transition:none}
+.spark{position:fixed;z-index:21;pointer-events:none;width:10px;height:10px;border-radius:3px}
+.top{position:relative}
+#warn{position:absolute;inset:-4px 0;z-index:23;pointer-events:none;display:grid;place-items:center;border-radius:var(--r);
+  background:var(--hi);color:var(--hi-ink);font-weight:700;font-size:1.2rem;opacity:0;transition:opacity .25s}
+#warn.w5{background:var(--bad);color:var(--surface)}
+#warn.on{opacity:1;transition:none}
+.clock.low .clock-text{color:var(--bad);transform:scale(1.25);transform-origin:50% 100%}
+
 /* ---------- Results ---------- */
 #results{overflow-y:auto}
 .res-inner{max-width:640px;margin:0 auto;padding-block:28px max(24px, env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:22px}
@@ -264,7 +285,9 @@ h2{margin:0 0 10px;font-size:.78rem;font-weight:600;text-transform:uppercase;let
       <div class="score"><span class="ok" id="okCount">✓ 0</span><span class="no" id="noCount">✗ 0</span></div>
       <div class="streak" id="streak"></div>
     </div>
+    <div id="warn" role="status"></div>
   </div>
+  <div id="flash"></div><div id="edge"></div><div id="praise" aria-hidden="true"></div>
   <div class="stage" id="stageWrap">
     <div class="problem" id="stage"></div>
     <div class="note" id="note" aria-live="polite"></div>
@@ -705,7 +728,7 @@ function start(review){
     id: Date.now(), cur: null, recent: [], entry: '', locked: false, showing: false, pending: null, over: false,
     correct: 0, wrong: 0, attempted: 0, streak: 0, bestStreak: 0, missed: [], times: [], qStart: 0
   };
-  clearConfetti();
+  clearConfetti(); resetFx();
   buildKeys();
   show('play');
   if (S.voice) startVoice();   // still inside the Start tap, as dictation requires
@@ -730,6 +753,7 @@ function updateClock(){
     $('#clockText').textContent = clock(left);
     fill.style.width = (100 * left / G.limit) + '%';
     bar.classList.toggle('warn', left <= 10);
+    warnTime(left);
   } else if (G.kind === 'q'){
     $('#clockText').textContent = `${Math.min(G.attempted + 1, G.total)} of ${G.total} · ${clock(G.elapsed)}`;
     fill.style.width = (100 * G.attempted / G.total) + '%';
@@ -813,7 +837,7 @@ function submit(byVoice){
     G.correct++; G.streak++; G.bestStreak = Math.max(G.bestStreak, G.streak);
     G.times.push((performance.now() - G.qStart) / 1000);
     box.classList.add('good'); G.locked = true;
-    updateTop();
+    updateTop(); celebrate(box);
     G.pending = setTimeout(() => { G.locked = false; next(); }, 180);
   } else {
     G.wrong++; G.streak = 0;
@@ -880,6 +904,49 @@ $('#micBtn').addEventListener('click', () => {
   else { S.voice = false; stopVoice(); }
   save();
 });
+
+/* ---------------- Correct-answer celebration and low-time warnings ---------------- */
+const CHEERS = ['Correct!', 'Nice!', 'Yes!', 'Great!', 'You got it!'];
+const fxTimers = {};
+// Show an element by adding .on, then let it fade. The colour still shows with reduced motion.
+function pulseOn(el, ms){ el.classList.add('on'); clearTimeout(fxTimers[el.id]); fxTimers[el.id] = setTimeout(() => el.classList.remove('on'), ms); }
+function celebrate(box){
+  const big = G.streak % 5 === 0, r = box.getBoundingClientRect(), st = $('#stageWrap').getBoundingClientRect();
+  const flash = $('#flash'), pr = $('#praise');
+  flash.classList.toggle('gold', big); pulseOn(flash, 160);
+  pr.textContent = big ? `${G.streak} in a row!` : pick(CHEERS);
+  pr.classList.toggle('gold', big);
+  pr.style.left = (st.left + st.width / 2) + 'px'; pr.style.top = (r.bottom + 10) + 'px';
+  pulseOn(pr, 650);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !pr.animate) return;
+  pr.animate([{ transform:'translateX(-50%) scale(.5)' }, { transform:'translateX(-50%) scale(1.15)' }, { transform:'translateX(-50%) scale(1)' }], { duration:260 });
+  const colors = ['#2D55E0','#F4B91A','#1FA868','#E5484D','#8B5CF6','#22B8CF'], n = big ? 30 : 16;
+  for (let i = 0; i < n; i++){
+    const d = document.createElement('i'), a = (i + Math.random()) / n * 6.283, dist = (big ? 110 : 75) + Math.random() * 60;
+    d.className = 'spark'; d.style.background = pick(colors);
+    d.style.left = (r.left + r.width / 2 - 5) + 'px'; d.style.top = (r.top + r.height / 2 - 5) + 'px';
+    $('#play').appendChild(d);
+    d.animate([{ transform:'scale(1)', opacity:1 },
+      { transform:`translate(${Math.cos(a) * dist}px,${Math.sin(a) * dist}px) rotate(${rand(90,400)}deg) scale(.3)`, opacity:0 }],
+      { duration: big ? 850 : 620, easing:'cubic-bezier(.15,.7,.4,1)' }).onfinish = () => d.remove();
+  }
+}
+function warnTime(left){
+  const level = left <= 5 ? 5 : left <= 10 ? 10 : 0;
+  if (level === G.warned) return;
+  G.warned = level;
+  $('#edge').className = level ? 'w' + level : '';
+  $('.clock').classList.toggle('low', level > 0);
+  if (!level) return;
+  const w = $('#warn');
+  w.className = 'w' + level; w.textContent = Math.ceil(left) + ' seconds left!';
+  pulseOn(w, 1500);
+}
+function resetFx(){
+  ['#flash','#praise','#warn','#edge'].forEach(id => { $(id).className = ''; });
+  $('#warn').textContent = ''; $('.clock').classList.remove('low'); $('#bar').classList.remove('warn');
+  document.querySelectorAll('.spark').forEach(d => d.remove());
+}
 
 /* ---------------- Confetti ----------------
    Falls from the top of the screen when a timed round runs all the way out. It never
