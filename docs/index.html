@@ -758,7 +758,10 @@ function start(review){
 function tick(){
   if (!G || G.over) return;
   G.elapsed = (performance.now() - G.t0) / 1000;
-  if (G.kind === 't' && G.elapsed >= G.limit) return finish();
+  if (G.kind === 't' && G.elapsed >= G.limit){
+    if (!G.locked) submit();   // time's up: count whatever is typed (submit ignores an empty box)
+    return finish();
+  }
   updateClock();
 }
 function updateClock(){
